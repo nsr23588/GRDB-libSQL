@@ -1,4 +1,4 @@
-#include <sqlite3.h>
+#include "sqlite3.h"
 
 typedef void(*_errorLogCallback)(void *pArg, int iErrCode, const char *zMsg);
 
@@ -27,8 +27,7 @@ static inline void _disableDoubleQuotedStringLiterals(sqlite3 *db) { }
 static inline void _enableDoubleQuotedStringLiterals(sqlite3 *db) { }
 #endif
 
-// Expose APIs that are missing from system <sqlite3.h>
-#ifdef GRDB_SQLITE_ENABLE_PREUPDATE_HOOK
+// Preupdate hooks are available in the libSQL amalgamation
 SQLITE_API void *sqlite3_preupdate_hook(
   sqlite3 *db,
   void(*xPreUpdate)(
@@ -46,4 +45,6 @@ SQLITE_API int sqlite3_preupdate_old(sqlite3 *, int, sqlite3_value **);
 SQLITE_API int sqlite3_preupdate_count(sqlite3 *);
 SQLITE_API int sqlite3_preupdate_depth(sqlite3 *);
 SQLITE_API int sqlite3_preupdate_new(sqlite3 *, int, sqlite3_value **);
-#endif /* GRDB_SQLITE_ENABLE_PREUPDATE_HOOK */
+
+// Note: Snapshot APIs are NOT available with libSQL's custom WAL implementation.
+// GRDB's SQLITE_DISABLE_SNAPSHOT flag disables snapshot-dependent code paths.

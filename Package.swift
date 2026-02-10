@@ -1,48 +1,25 @@
 // swift-tools-version:6.1
 // The swift-tools-version declares the minimum version of Swift required to build this package.
+//
+// GRDB-libSQL fork: Links GRDB against libSQL's sqlite3.c amalgamation instead of system SQLite.
+// This gives GRDB full access to libSQL extensions (vectors, DiskANN) while preserving
+// GRDB's type-safe API, DatabaseMigrator, GRDBQuery, and ValueObservation.
+//
+// See ADR-0013 in the GraphNotes Linear project for rationale.
 
 import Foundation
 import PackageDescription
 
-let darwinPlatforms: [Platform] = [
-    .iOS,
-    .macOS,
-    .macCatalyst,
-    .tvOS,
-    .visionOS,
-    .watchOS,
-]
 var swiftSettings: [SwiftSetting] = [
     .define("SQLITE_ENABLE_FTS5"),
-    .define("SQLITE_ENABLE_SNAPSHOT"),
-    // Not all Linux distributions have support for WAL snapshots.
-    .define("SQLITE_DISABLE_SNAPSHOT", .when(platforms: [.linux])),
+    // SQLITE_ENABLE_SNAPSHOT disabled — libSQL's custom WAL doesn't support standard snapshots.
+    .define("SQLITE_DISABLE_SNAPSHOT"),
+    .define("SQLITE_ENABLE_PREUPDATE_HOOK"),
 ]
-var cSettings: [CSetting] = []
+var cSettings: [CSetting] = [
+    .define("GRDB_SQLITE_ENABLE_PREUPDATE_HOOK"),
+]
 var dependencies: [PackageDescription.Package.Dependency] = []
-
-// Don't rely on those environment variables. They are ONLY testing conveniences:
-// $ SQLITE_ENABLE_PREUPDATE_HOOK=1 make test_SPM
-if ProcessInfo.processInfo.environment["SQLITE_ENABLE_PREUPDATE_HOOK"] == "1" {
-    swiftSettings.append(.define("SQLITE_ENABLE_PREUPDATE_HOOK"))
-    cSettings.append(.define("GRDB_SQLITE_ENABLE_PREUPDATE_HOOK"))
-}
-
-// The SPI_BUILDER environment variable enables documentation building
-// on <https://swiftpackageindex.com/groue/GRDB.swift>. See
-// <https://github.com/SwiftPackageIndex/SwiftPackageIndex-Server/issues/2122>
-// for more information.
-//
-// SPI_BUILDER also enables the `make docs-localhost` command.
-if ProcessInfo.processInfo.environment["SPI_BUILDER"] == "1" {
-    dependencies.append(.package(url: "https://github.com/apple/swift-docc-plugin", from: "1.0.0"))
-}
-
-// GRDB+SQLCipher: Uncomment those lines
-//dependencies.append(.package(url: "https://github.com/sqlcipher/SQLCipher.swift.git", from: "4.11.0"))
-//cSettings.append(.define("SQLITE_HAS_CODEC"))
-//swiftSettings.append(.define("SQLITE_HAS_CODEC"))
-//swiftSettings.append(.define("SQLCipher"))
 
 let package = Package(
     name: "GRDB",
@@ -54,30 +31,43 @@ let package = Package(
         .watchOS(.v7),
     ],
     products: [
-        // GRDB+SQLCipher: Delete the GRDBSQLite library
-        .library(name: "GRDBSQLite", targets: ["GRDBSQLite"]),
         .library(name: "GRDB", targets: ["GRDB"]),
         .library(name: "GRDB-dynamic", type: .dynamic, targets: ["GRDB"]),
     ],
     dependencies: dependencies,
     targets: [
-        // GRDB+SQLCipher: Delete the GRDBSQLite target
-        .systemLibrary(
+        // libSQL amalgamation compiled from source (replaces system SQLite)
+        // Named "GRDBSQLite" so GRDB's `import GRDBSQLite` works unchanged.
+        .target(
             name: "GRDBSQLite",
-            providers: [.apt(["libsqlite3-dev"])]),
-        // GRDB+SQLCipher: Uncomment the GRDBSQLCipher target
-        //.target(
-        //    name: "GRDBSQLCipher",
-        //    dependencies: [.product(name: "SQLCipher", package: "SQLCipher.swift")]
-        //),
+            path: "Sources/GRDBSQLite",
+            sources: ["sqlite3.c"],
+            publicHeadersPath: "include",
+            cSettings: [
+                // Core features
+                .define("SQLITE_ENABLE_FTS5"),
+                .define("SQLITE_ENABLE_FTS4"),
+                .define("SQLITE_ENABLE_RTREE"),
+                .define("SQLITE_ENABLE_GEOPOLY"),
+                .define("SQLITE_ENABLE_SESSION"),
+                .define("SQLITE_ENABLE_PREUPDATE_HOOK"),
+                .define("SQLITE_ENABLE_COLUMN_METADATA"),
+                // SQLITE_ENABLE_SNAPSHOT disabled — libSQL's custom WAL
+                // implementation has a different struct layout that doesn't
+                // support the standard sqlite3_snapshot APIs.
+                // .define("SQLITE_ENABLE_SNAPSHOT"),
+                .define("SQLITE_ENABLE_JSON1"),
+                // Performance
+                .define("SQLITE_MAX_VARIABLE_NUMBER", to: "250000"),
+                .define("SQLITE_THREADSAFE", to: "2"),
+                // Suppress harmless warnings
+                .unsafeFlags(["-w"]),
+            ]
+        ),
         .target(
             name: "GRDB",
             dependencies: [
-                // GRDB+SQLCipher: Delete the GRDBSQLite dependency
                 .target(name: "GRDBSQLite"),
-                // GRDB+SQLCipher: Uncomment the SQLCipher and GRDBSQLCipher dependencies
-                //.product(name: "SQLCipher", package: "SQLCipher.swift"),
-                //.target(name: "GRDBSQLCipher"),
             ],
             path: "GRDB",
             resources: [.copy("PrivacyInfo.xcprivacy")],
