@@ -60,8 +60,6 @@ let package = Package(
                 // Performance
                 .define("SQLITE_MAX_VARIABLE_NUMBER", to: "250000"),
                 .define("SQLITE_THREADSAFE", to: "2"),
-                // Suppress harmless warnings
-                .unsafeFlags(["-w"]),
             ]
         ),
         .target(
